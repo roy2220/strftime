@@ -1,0 +1,307 @@
+// Package strftime provides a compact implementation of strftime.
+package strftime
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// Formatter formats time.Time values according to a strftime-style format
+// compiled by Compile. A Formatter is immutable and safe for concurrent use.
+type Formatter struct{ parts []part }
+
+type part interface {
+	Apply(buffer []byte, t time.Time) []byte
+}
+
+type partFunc func(buffer []byte, t time.Time) []byte
+
+var _ part = partFunc(nil)
+
+func (f partFunc) Apply(buffer []byte, t time.Time) []byte { return f(buffer, t) }
+
+type literalPart string
+
+var _ part = literalPart("")
+
+func (p literalPart) Apply(buffer []byte, t time.Time) []byte {
+	if len(p) <= 8 {
+		for i := range len(p) {
+			buffer = append(buffer, p[i])
+		}
+		return buffer
+	}
+	return append(buffer, p...)
+}
+
+var (
+	convSpec2Format = map[byte]string{
+		'c': "%a %b %e %H:%M:%S %Y", // POSIX locale
+		'D': "%m/%d/%y",
+		'F': "%Y-%m-%d",
+		'h': "%b",
+		'r': "%I:%M:%S %p", // POSIX locale
+		'R': "%H:%M",
+		'T': "%H:%M:%S",
+		'v': "%e-%b-%Y",
+		'x': "%m/%d/%y", // POSIX locale
+		'X': "%H:%M:%S", // POSIX locale
+	}
+	convSpec2Char     = map[byte]byte{'%': '%', 'n': '\n', 't': '\t'}
+	convSpec2PartFunc = map[byte]partFunc{
+		'a': func(buffer []byte, t time.Time) []byte {
+			return append(buffer, weekdayNames[t.Weekday()][:3]...)
+		},
+		'A': func(buffer []byte, t time.Time) []byte {
+			return append(buffer, weekdayNames[t.Weekday()]...)
+		},
+		'b': func(buffer []byte, t time.Time) []byte {
+			return append(buffer, monthNames[t.Month()-1][:3]...)
+		},
+		'B': func(buffer []byte, t time.Time) []byte {
+			return append(buffer, monthNames[t.Month()-1]...)
+		},
+		'C': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Year())/100, 2, '0')
+		},
+		'd': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Day()), 2, '0')
+		},
+		'e': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Day()), 2, ' ')
+		},
+		'g': func(buffer []byte, t time.Time) []byte {
+			year, _ := t.ISOWeek()
+			return appendPaddedInt(buffer, int64(year)%100, 2, '0')
+		},
+		'G': func(buffer []byte, t time.Time) []byte {
+			year, _ := t.ISOWeek()
+			return appendPaddedInt(buffer, int64(year), 4, '0')
+		},
+		'H': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Hour()), 2, '0')
+		},
+		'I': func(buffer []byte, t time.Time) []byte {
+			n := int64(t.Hour())
+			n = (n+24-1)%24%12 + 1
+			return appendPaddedInt(buffer, n, 2, '0')
+		},
+		'j': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.YearDay()), 3, '0')
+		},
+		'k': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Hour()), 2, ' ')
+		},
+		'l': func(buffer []byte, t time.Time) []byte {
+			n := int64(t.Hour())
+			n = (n+24-1)%24%12 + 1
+			return appendPaddedInt(buffer, n, 2, ' ')
+		},
+		'm': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Month()), 2, '0')
+		},
+		'M': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Minute()), 2, '0')
+		},
+		'p': func(buffer []byte, t time.Time) []byte {
+			var c byte
+			if t.Hour() < 12 {
+				c = 'A'
+			} else {
+				c = 'P'
+			}
+			return append(buffer, c, 'M')
+		},
+		's': func(buffer []byte, t time.Time) []byte {
+			return strconv.AppendInt(buffer, t.Unix(), 10)
+		},
+		'S': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Second()), 2, '0')
+		},
+		'u': func(buffer []byte, t time.Time) []byte {
+			n := int64(t.Weekday())
+			n = (n+7-1)%7 + 1
+			return strconv.AppendInt(buffer, n, 10)
+		},
+		'U': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(nthWeekOfYear(t, time.Sunday)), 2, '0')
+		},
+		'V': func(buffer []byte, t time.Time) []byte {
+			_, week := t.ISOWeek()
+			return appendPaddedInt(buffer, int64(week), 2, '0')
+		},
+		'w': func(buffer []byte, t time.Time) []byte {
+			return strconv.AppendInt(buffer, int64(t.Weekday()), 10)
+		},
+		'W': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(nthWeekOfYear(t, time.Monday)), 2, '0')
+		},
+		'y': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Year())%100, 2, '0')
+		},
+		'Y': func(buffer []byte, t time.Time) []byte {
+			return appendPaddedInt(buffer, int64(t.Year()), 4, '0')
+		},
+		'z': func(buffer []byte, t time.Time) []byte {
+			_, offset := t.Zone()
+			if offset < 0 {
+				buffer = append(buffer, '-')
+				offset = -offset
+			} else {
+				buffer = append(buffer, '+')
+			}
+			buffer = appendPaddedInt(buffer, int64(offset/3600), 2, '0')
+			buffer = appendPaddedInt(buffer, int64(offset%3600/60), 2, '0')
+			return buffer
+		},
+		'Z': func(buffer []byte, t time.Time) []byte {
+			zone, _ := t.Zone()
+			return append(buffer, zone...)
+		},
+	}
+)
+
+var (
+	weekdayNames = [...]string{0: "Sunday", 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday"}
+	monthNames   = [...]string{0: "January", 1: "February", 2: "March", 3: "April", 4: "May", 5: "June", 6: "July", 7: "August", 8: "September", 9: "October", 10: "November", 11: "December"}
+)
+
+func appendPaddedInt(buffer []byte, n int64, width int, padding byte) []byte {
+	s := n >> 63
+	u := uint64(n)
+	if s < 0 {
+		u = -u
+		width--
+	}
+	if width >= 2 {
+		if s < 0 && padding == '0' {
+			buffer = append(buffer, '-')
+			s = 0
+		}
+		uu := uint64(1)
+		for range width - 1 {
+			uu *= 10
+			if u < uu {
+				buffer = append(buffer, padding)
+			}
+		}
+	}
+	if s < 0 {
+		buffer = append(buffer, '-')
+	}
+	return strconv.AppendUint(buffer, u, 10)
+}
+
+func nthWeekOfYear(t time.Time, firstDayOfWeek time.Weekday) int {
+	weekdayOffset := (t.Weekday() + 7 - firstDayOfWeek) % 7
+	days := t.YearDay() - 1 - int(weekdayOffset)
+	if days < 0 {
+		return 0
+	}
+	return 1 + days/7
+}
+
+var (
+	// ErrUnterminatedConvSpec is returned (wrapped) by Compile when the
+	// format ends with a lone '%'.
+	ErrUnterminatedConvSpec = errors.New("strftime: unterminated conversion specification")
+	// ErrUnsupportedConvSpec is returned (wrapped) by Compile when the
+	// format contains an unknown conversion specification.
+	ErrUnsupportedConvSpec = errors.New("strftime: unsupported conversion specification")
+)
+
+// Compile parses a strftime-style format and returns a reusable Formatter.
+// Locale-dependent specifications use the POSIX locale. It returns an error
+// wrapping ErrUnterminatedConvSpec or ErrUnsupportedConvSpec if the format is
+// invalid.
+func Compile(format string) (*Formatter, error) {
+	var parts []part
+	var literal []byte
+	var rawLiteralParts [][3]int
+	literalPartOffset := 0
+	flushLiteralPart := func() {
+		n := len(literal)
+		if literalPartOffset == n {
+			return
+		}
+		rawLiteralParts = append(rawLiteralParts, [3]int{literalPartOffset, n, len(parts)})
+		literalPartOffset = n
+		parts = append(parts, nil) // placeholder
+	}
+
+	var walk func(string) error
+	walk = func(format string) error {
+		for i, n := 0, len(format); i < n; {
+			c := format[i]
+			i++
+			if c != '%' {
+				literal = append(literal, c)
+				continue
+			}
+			if i == n {
+				return fmt.Errorf("%w: %%", ErrUnterminatedConvSpec)
+			}
+			c = format[i]
+			i++
+			if subFormat := convSpec2Format[c]; subFormat != "" {
+				if err := walk(subFormat); err != nil {
+					return err
+				}
+				continue
+			}
+			if c := convSpec2Char[c]; c != 0 {
+				literal = append(literal, c)
+				continue
+			}
+			if partFunc := convSpec2PartFunc[c]; partFunc != nil {
+				flushLiteralPart()
+				parts = append(parts, partFunc)
+				continue
+			}
+			r, _ := utf8.DecodeRuneInString(format[i-1:])
+			return fmt.Errorf("%w: %%%c", ErrUnsupportedConvSpec, r)
+		}
+		return nil
+	}
+	if err := walk(format); err != nil {
+		return nil, err
+	}
+	flushLiteralPart()
+
+	literalParts := make([]literalPart, len(rawLiteralParts))
+	for i, rawLiteralPart := range rawLiteralParts {
+		literalParts[i] = literalPart(b2s(literal[rawLiteralPart[0]:rawLiteralPart[1]]))
+		parts[rawLiteralPart[2]] = &literalParts[i]
+	}
+	return &Formatter{parts: parts}, nil
+}
+
+func b2s(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
+
+var bufferPool = sync.Pool{New: func() any { return new([]byte) }}
+
+// FormatTime returns t formatted according to the compiled format.
+func (f *Formatter) FormatTime(t time.Time) string {
+	bufferPtr := bufferPool.Get().(*[]byte)
+	buffer := *bufferPtr
+	defer func() {
+		*bufferPtr = buffer
+		bufferPool.Put(bufferPtr)
+	}()
+	buffer = f.AppendTime(buffer[:0], t)
+	return string(buffer)
+}
+
+// AppendTime appends t formatted according to the compiled format to buffer and
+// returns the extended buffer. It avoids allocating the result string.
+func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
+	for _, part := range f.parts {
+		buffer = part.Apply(buffer, t)
+	}
+	return buffer
+}
