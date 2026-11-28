@@ -494,6 +494,199 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Time:   time.Time{},
 			Result: "00 12",
 		},
+		// %Y padding for sub-1000 and 5-digit years (from
+		// itchyny/timefmt-go format_test.go, plain %Y column)
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(999, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0999",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(100, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0100",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(10, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0010",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(99, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0099",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(9, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0009",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "9999",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%Y",
+			Time:   time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "10000",
+		},
+		// %C and %y for small positive years (from itchyny/timefmt-go)
+		{
+			Lineno: lineno(),
+			Format: "%C %y %C%y",
+			Time:   time.Date(1758, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "17 58 1758",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%C %y",
+			Time:   time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "00 01",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%C %y",
+			Time:   time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "00 00",
+		},
+		// %j around the 3-digit boundary and the leap-year end (from
+		// itchyny/timefmt-go)
+		{
+			Lineno: lineno(),
+			Format: "%j",
+			Time:   time.Date(2020, 4, 8, 0, 0, 0, 0, time.UTC),
+			Result: "099",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%j",
+			Time:   time.Date(2020, 4, 9, 0, 0, 0, 0, time.UTC),
+			Result: "100",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%j",
+			Time:   time.Date(2020, 4, 10, 0, 0, 0, 0, time.UTC),
+			Result: "101",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%j",
+			Time:   time.Date(2020, 12, 31, 0, 0, 0, 0, time.UTC),
+			Result: "366",
+		},
+		// %s around the epoch boundaries (from itchyny/timefmt-go)
+		{
+			Lineno: lineno(),
+			Format: "%s",
+			Time:   time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "0",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%s",
+			Time:   time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC),
+			Result: "-1",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%s",
+			Time:   time.Date(2286, 11, 20, 17, 46, 40, 0, time.UTC),
+			Result: "10000000000",
+		},
+		// composed specifications on a single-digit day (from
+		// itchyny/timefmt-go)
+		{
+			Lineno: lineno(),
+			Format: "%R %r %T %D %x %X",
+			Time:   time.Date(2020, 2, 9, 23, 14, 15, 0, time.UTC),
+			Result: "23:14 11:14:15 PM 23:14:15 02/09/20 02/09/20 23:14:15",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%F %T",
+			Time:   time.Date(2020, 2, 9, 23, 14, 15, 0, time.UTC),
+			Result: "2020-02-09 23:14:15",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%c",
+			Time:   time.Date(2020, 2, 9, 23, 14, 15, 0, time.UTC),
+			Result: "Sun Feb  9 23:14:15 2020",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%v",
+			Time:   time.Date(2020, 7, 9, 23, 14, 15, 0, time.UTC),
+			Result: " 9-Jul-2020",
+		},
+		// %z with half-hour and 30-minute offsets (from itchyny/timefmt-go)
+		{
+			Lineno: lineno(),
+			Format: "%z",
+			Time:   time.Date(2020, 7, 24, 23, 14, 15, 0, time.FixedZone("", (5*60+30)*60)),
+			Result: "+0530",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%z",
+			Time:   time.Date(2020, 7, 24, 23, 14, 15, 0, time.FixedZone("", -(5*60+30)*60)),
+			Result: "-0530",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%z",
+			Time:   time.Date(2020, 7, 24, 23, 14, 15, 0, time.FixedZone("", 30*60)),
+			Result: "+0030",
+		},
+		// %V %U %W %G %g around year boundaries (from itchyny/timefmt-go).
+		// Each case isolates one first-week behavior: %V and %W advance on
+		// Monday, %U advances on Sunday, and %V/%G/%g keep the previous ISO
+		// week year until the Monday of week 1.
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2020, 1, 4, 0, 0, 0, 0, time.UTC),
+			Result: "20 2020 Sat 01 00 00",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2020, 1, 5, 0, 0, 0, 0, time.UTC),
+			Result: "20 2020 Sun 01 01 00",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2020, 1, 6, 0, 0, 0, 0, time.UTC),
+			Result: "20 2020 Mon 02 01 01",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2010, 1, 3, 0, 0, 0, 0, time.UTC),
+			Result: "09 2009 Sun 53 01 00",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2010, 1, 3, 0, 0, 0, 0, time.UTC),
+			Result: "09 2009 Sun 53 01 00",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%g %G %a %V %U %W",
+			Time:   time.Date(2010, 1, 4, 0, 0, 0, 0, time.UTC),
+			Result: "10 2010 Mon 01 01 01",
+		},
 		// all specifiers in one pattern (adapted from lestrrat-go
 		// TestFormatMethods, minus the extension specs this library
 		// does not implement)
