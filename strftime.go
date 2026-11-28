@@ -15,29 +15,12 @@ import (
 // compiled by Compile. A Formatter is immutable and safe for concurrent use.
 type Formatter struct{ parts []part }
 
-type part interface {
-	Apply(buffer []byte, t time.Time) []byte
+type part struct {
+	Appender appender
+	Literal  string
 }
 
-type partFunc func(buffer []byte, t time.Time) []byte
-
-var _ part = partFunc(nil)
-
-func (f partFunc) Apply(buffer []byte, t time.Time) []byte { return f(buffer, t) }
-
-type literalPart string
-
-var _ part = literalPart("")
-
-func (p literalPart) Apply(buffer []byte, t time.Time) []byte {
-	if len(p) <= 8 {
-		for i := range len(p) {
-			buffer = append(buffer, p[i])
-		}
-		return buffer
-	}
-	return append(buffer, p...)
-}
+type appender func(buffer []byte, t time.Time) []byte
 
 var (
 	convSpec2Format = map[byte]string{
@@ -53,7 +36,7 @@ var (
 		'X': "%H:%M:%S", // POSIX locale
 	}
 	convSpec2Char     = map[byte]byte{'%': '%', 'n': '\n', 't': '\t'}
-	convSpec2PartFunc = map[byte]partFunc{
+	convSpec2Appender = map[byte]appender{
 		'a': func(buffer []byte, t time.Time) []byte {
 			return append(buffer, weekdayNames[t.Weekday()][:3]...)
 		},
@@ -67,46 +50,46 @@ var (
 			return append(buffer, monthNames[t.Month()-1]...)
 		},
 		'C': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Year())/100, 2, '0')
+			return appendSmallInt(buffer, int64(t.Year())/100, 2, '0')
 		},
 		'd': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Day()), 2, '0')
+			return appendSmallInt(buffer, int64(t.Day()), 2, '0')
 		},
 		'e': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Day()), 2, ' ')
+			return appendSmallInt(buffer, int64(t.Day()), 2, ' ')
 		},
 		'g': func(buffer []byte, t time.Time) []byte {
 			year, _ := t.ISOWeek()
-			return appendPaddedInt(buffer, int64(year)%100, 2, '0')
+			return appendSmallInt(buffer, int64(year)%100, 2, '0')
 		},
 		'G': func(buffer []byte, t time.Time) []byte {
 			year, _ := t.ISOWeek()
-			return appendPaddedInt(buffer, int64(year), 4, '0')
+			return appendSmallInt(buffer, int64(year), 4, '0')
 		},
 		'H': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Hour()), 2, '0')
+			return appendSmallInt(buffer, int64(t.Hour()), 2, '0')
 		},
 		'I': func(buffer []byte, t time.Time) []byte {
 			n := int64(t.Hour())
 			n = (n+24-1)%24%12 + 1
-			return appendPaddedInt(buffer, n, 2, '0')
+			return appendSmallInt(buffer, n, 2, '0')
 		},
 		'j': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.YearDay()), 3, '0')
+			return appendSmallInt(buffer, int64(t.YearDay()), 3, '0')
 		},
 		'k': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Hour()), 2, ' ')
+			return appendSmallInt(buffer, int64(t.Hour()), 2, ' ')
 		},
 		'l': func(buffer []byte, t time.Time) []byte {
 			n := int64(t.Hour())
 			n = (n+24-1)%24%12 + 1
-			return appendPaddedInt(buffer, n, 2, ' ')
+			return appendSmallInt(buffer, n, 2, ' ')
 		},
 		'm': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Month()), 2, '0')
+			return appendSmallInt(buffer, int64(t.Month()), 2, '0')
 		},
 		'M': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Minute()), 2, '0')
+			return appendSmallInt(buffer, int64(t.Minute()), 2, '0')
 		},
 		'p': func(buffer []byte, t time.Time) []byte {
 			var c byte
@@ -121,31 +104,31 @@ var (
 			return strconv.AppendInt(buffer, t.Unix(), 10)
 		},
 		'S': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Second()), 2, '0')
+			return appendSmallInt(buffer, int64(t.Second()), 2, '0')
 		},
 		'u': func(buffer []byte, t time.Time) []byte {
 			n := int64(t.Weekday())
 			n = (n+7-1)%7 + 1
-			return strconv.AppendInt(buffer, n, 10)
+			return appendSmallInt(buffer, n, 0, 0)
 		},
 		'U': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(nthWeekOfYear(t, time.Sunday)), 2, '0')
+			return appendSmallInt(buffer, int64(nthWeekOfYear(t, time.Sunday)), 2, '0')
 		},
 		'V': func(buffer []byte, t time.Time) []byte {
 			_, week := t.ISOWeek()
-			return appendPaddedInt(buffer, int64(week), 2, '0')
+			return appendSmallInt(buffer, int64(week), 2, '0')
 		},
 		'w': func(buffer []byte, t time.Time) []byte {
-			return strconv.AppendInt(buffer, int64(t.Weekday()), 10)
+			return appendSmallInt(buffer, int64(t.Weekday()), 0, 0)
 		},
 		'W': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(nthWeekOfYear(t, time.Monday)), 2, '0')
+			return appendSmallInt(buffer, int64(nthWeekOfYear(t, time.Monday)), 2, '0')
 		},
 		'y': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Year())%100, 2, '0')
+			return appendSmallInt(buffer, int64(t.Year())%100, 2, '0')
 		},
 		'Y': func(buffer []byte, t time.Time) []byte {
-			return appendPaddedInt(buffer, int64(t.Year()), 4, '0')
+			return appendSmallInt(buffer, int64(t.Year()), 4, '0')
 		},
 		'z': func(buffer []byte, t time.Time) []byte {
 			_, offset := t.Zone()
@@ -155,8 +138,8 @@ var (
 			} else {
 				buffer = append(buffer, '+')
 			}
-			buffer = appendPaddedInt(buffer, int64(offset/3600), 2, '0')
-			buffer = appendPaddedInt(buffer, int64(offset%3600/60), 2, '0')
+			buffer = appendSmallInt(buffer, int64(offset/3600), 2, '0')
+			buffer = appendSmallInt(buffer, int64(offset%3600/60), 2, '0')
 			return buffer
 		},
 		'Z': func(buffer []byte, t time.Time) []byte {
@@ -171,30 +154,44 @@ var (
 	monthNames   = [...]string{0: "January", 1: "February", 2: "March", 3: "April", 4: "May", 5: "June", 6: "July", 7: "August", 8: "September", 9: "October", 10: "November", 11: "December"}
 )
 
-func appendPaddedInt(buffer []byte, n int64, width int, padding byte) []byte {
+func appendSmallInt(buffer []byte, n int64, width int, padding byte) []byte {
 	s := n >> 63
 	u := uint64(n)
 	if s < 0 {
 		u = -u
 		width--
 	}
-	if width >= 2 {
+	v := uint64(1)
+	d := 1
+	for {
+		w := v * 10
+		if u < w {
+			break
+		}
+		v = w
+		d++
+	}
+	if width > d {
 		if s < 0 && padding == '0' {
 			buffer = append(buffer, '-')
 			s = 0
 		}
-		uu := uint64(1)
-		for range width - 1 {
-			uu *= 10
-			if u < uu {
-				buffer = append(buffer, padding)
-			}
+		for range width - d {
+			buffer = append(buffer, padding)
 		}
 	}
 	if s < 0 {
 		buffer = append(buffer, '-')
 	}
-	return strconv.AppendUint(buffer, u, 10)
+	for {
+		buffer = append(buffer, byte('0'+u/v))
+		if d == 1 {
+			return buffer
+		}
+		u = u % v
+		v /= 10
+		d--
+	}
 }
 
 func nthWeekOfYear(t time.Time, firstDayOfWeek time.Weekday) int {
@@ -220,19 +217,30 @@ var (
 // wrapping ErrUnterminatedConvSpec or ErrUnsupportedConvSpec if the format is
 // invalid.
 func Compile(format string) (*Formatter, error) {
+	type LiteralFixup struct{ PartIndex, Offset, Length int }
+
 	var parts []part
-	var literal []byte
-	var rawLiteralParts [][3]int
-	literalPartOffset := 0
-	flushLiteralPart := func() {
-		n := len(literal)
-		if literalPartOffset == n {
+	var literals []byte
+	var literalFixups []LiteralFixup
+	literalOffset := 0
+	flushLiteral := func() {
+		nextLiteralOffset := len(literals)
+		if literalOffset == nextLiteralOffset {
 			return
 		}
-		rawLiteralParts = append(rawLiteralParts, [3]int{literalPartOffset, n, len(parts)})
-		literalPartOffset = n
-		parts = append(parts, nil) // placeholder
+		parts = append(parts, part{Literal: ""}) // placeholder
+		literalFixups = append(literalFixups, LiteralFixup{
+			PartIndex: len(parts) - 1,
+			Offset:    literalOffset,
+			Length:    nextLiteralOffset - literalOffset,
+		})
+		literalOffset = nextLiteralOffset
 	}
+	defer func() {
+		for _, f := range literalFixups {
+			parts[f.PartIndex].Literal = b2s(literals[f.Offset : f.Offset+f.Length])
+		}
+	}()
 
 	var walk func(string) error
 	walk = func(format string) error {
@@ -240,7 +248,7 @@ func Compile(format string) (*Formatter, error) {
 			c := format[i]
 			i++
 			if c != '%' {
-				literal = append(literal, c)
+				literals = append(literals, c)
 				continue
 			}
 			if i == n {
@@ -255,12 +263,12 @@ func Compile(format string) (*Formatter, error) {
 				continue
 			}
 			if c := convSpec2Char[c]; c != 0 {
-				literal = append(literal, c)
+				literals = append(literals, c)
 				continue
 			}
-			if partFunc := convSpec2PartFunc[c]; partFunc != nil {
-				flushLiteralPart()
-				parts = append(parts, partFunc)
+			if appender := convSpec2Appender[c]; appender != nil {
+				flushLiteral()
+				parts = append(parts, part{Appender: appender})
 				continue
 			}
 			r, _ := utf8.DecodeRuneInString(format[i-1:])
@@ -271,13 +279,7 @@ func Compile(format string) (*Formatter, error) {
 	if err := walk(format); err != nil {
 		return nil, err
 	}
-	flushLiteralPart()
-
-	literalParts := make([]literalPart, len(rawLiteralParts))
-	for i, rawLiteralPart := range rawLiteralParts {
-		literalParts[i] = literalPart(b2s(literal[rawLiteralPart[0]:rawLiteralPart[1]]))
-		parts[rawLiteralPart[2]] = &literalParts[i]
-	}
+	flushLiteral()
 	return &Formatter{parts: parts}, nil
 }
 
@@ -301,7 +303,17 @@ func (f *Formatter) FormatTime(t time.Time) string {
 // returns the extended buffer. It avoids allocating the result string.
 func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 	for _, part := range f.parts {
-		buffer = part.Apply(buffer, t)
+		if appender := part.Appender; appender != nil {
+			buffer = appender(buffer, t)
+		} else {
+			if literal := part.Literal; len(literal) <= 8 {
+				for i := range len(literal) {
+					buffer = append(buffer, literal[i])
+				}
+			} else {
+				buffer = append(buffer, literal...)
+			}
+		}
 	}
 	return buffer
 }
