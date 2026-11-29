@@ -162,35 +162,53 @@ func appendSmallInt(buffer []byte, n int64, width int, padding byte) []byte {
 		width--
 	}
 	v := uint64(1)
-	d := 1
+	w := 1
 	for {
-		w := v * 10
-		if u < w {
+		vv := v * 10
+		if u < vv {
 			break
 		}
-		v = w
-		d++
+		v = vv
+		w++
 	}
-	if width > d {
+	if width > w {
 		if s < 0 && padding == '0' {
 			buffer = append(buffer, '-')
 			s = 0
 		}
-		for range width - d {
+		for range width - w {
 			buffer = append(buffer, padding)
 		}
 	}
 	if s < 0 {
 		buffer = append(buffer, '-')
 	}
-	for {
-		buffer = append(buffer, byte('0'+u/v))
-		if d == 1 {
-			return buffer
+	w--
+	switch w {
+	default:
+		for {
+			buffer, u = append(buffer, byte('0'+u/v)), u%v
+			if w == 5 {
+				break
+			}
+			v /= 10
+			w--
 		}
-		u = u % v
-		v /= 10
-		d--
+		fallthrough
+	case 4:
+		buffer, u = append(buffer, byte('0'+u/10000)), u%10000
+		fallthrough
+	case 3:
+		buffer, u = append(buffer, byte('0'+u/1000)), u%1000
+		fallthrough
+	case 2:
+		buffer, u = append(buffer, byte('0'+u/100)), u%100
+		fallthrough
+	case 1:
+		buffer, u = append(buffer, byte('0'+u/10)), u%10
+		fallthrough
+	case 0:
+		return append(buffer, byte('0'+u))
 	}
 }
 
@@ -217,18 +235,17 @@ var (
 // wrapping ErrUnterminatedConvSpec or ErrUnsupportedConvSpec if the format is
 // invalid.
 func Compile(format string) (*Formatter, error) {
-	type LiteralFixup struct{ PartIndex, Offset, Length int }
-
 	var parts []part
 	var literals []byte
-	var literalFixups []LiteralFixup
 	literalOffset := 0
+	type LiteralFixup struct{ PartIndex, Offset, Length int }
+	var literalFixups []LiteralFixup
 	flushLiteral := func() {
 		nextLiteralOffset := len(literals)
 		if literalOffset == nextLiteralOffset {
 			return
 		}
-		parts = append(parts, part{Literal: ""}) // placeholder
+		parts = append(parts, part{Literal: "N/A"})
 		literalFixups = append(literalFixups, LiteralFixup{
 			PartIndex: len(parts) - 1,
 			Offset:    literalOffset,
@@ -236,11 +253,6 @@ func Compile(format string) (*Formatter, error) {
 		})
 		literalOffset = nextLiteralOffset
 	}
-	defer func() {
-		for _, f := range literalFixups {
-			parts[f.PartIndex].Literal = b2s(literals[f.Offset : f.Offset+f.Length])
-		}
-	}()
 
 	var walk func(string) error
 	walk = func(format string) error {
@@ -280,6 +292,10 @@ func Compile(format string) (*Formatter, error) {
 		return nil, err
 	}
 	flushLiteral()
+
+	for _, f := range literalFixups {
+		parts[f.PartIndex].Literal = b2s(literals[f.Offset : f.Offset+f.Length])
+	}
 	return &Formatter{parts: parts}, nil
 }
 
@@ -306,7 +322,7 @@ func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 		if appender := part.Appender; appender != nil {
 			buffer = appender(buffer, t)
 		} else {
-			if literal := part.Literal; len(literal) <= 8 {
+			if literal := part.Literal; len(literal) <= 5 {
 				for i := range len(literal) {
 					buffer = append(buffer, literal[i])
 				}

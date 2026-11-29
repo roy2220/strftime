@@ -535,8 +535,8 @@ func TestFormatter_FormatTime(t *testing.T) {
 		{
 			Lineno: lineno(),
 			Format: "%Y",
-			Time:   time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
-			Result: "10000",
+			Time:   time.Date(123456789, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "123456789",
 		},
 		// %C and %y for small positive years (from itchyny/timefmt-go)
 		{
