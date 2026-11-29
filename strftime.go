@@ -1,4 +1,4 @@
-// Package strftime provides a compact implementation of strftime.
+// Package strftime provides a compact and efficient implementation of strftime.
 package strftime
 
 import (

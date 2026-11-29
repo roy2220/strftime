@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/roy2220/strftime.svg)](https://pkg.go.dev/github.com/roy2220/strftime)
 [![Coverage](./.badges/coverage.svg)](#)
 
-A compact `strftime` implementation for Go.
+A compact and efficient `strftime` implementation for Go.
 
 > [!NOTE]
 > The source code is handcrafted by a human. AI only assisted with docs and tests. No AI slop.
@@ -90,6 +90,14 @@ Locale-dependent specifications use the POSIX (`C`) locale. `%E*` and `%O*` modi
 | `%z` | UTC offset as `±hhmm`                                          | `-0700`                    |
 | `%Z` | Time zone abbreviation                                         | `MST`                      |
 | `%%` | A literal `%`                                                  | `%`                        |
+
+## Performance
+
+This implementation has a smaller codebase and is slightly faster than [lestrrat-go/strftime](https://github.com/lestrrat-go/strftime), but slower than [itchyny/timefmt-go](https://github.com/itchyny/timefmt-go). To run the benchmarks:
+
+```bash
+cd benchmark && go test -bench=. -benchtime=1s -run '^$'
+```
 
 ## License
 
