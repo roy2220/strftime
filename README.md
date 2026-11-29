@@ -8,6 +8,17 @@ A compact and efficient `strftime` implementation for Go.
 > [!NOTE]
 > The source code is handcrafted by a human. AI only assisted with docs and tests. No AI slop.
 
+## Why Yet Another `strftime` Implementation?
+
+This started as an experiment: how small and fast can a `strftime` implementation in Go be?
+The result is ~300 LOC of Go that stay competitive with existing libraries.
+
+This implementation is slightly faster than [lestrrat-go/strftime](https://github.com/lestrrat-go/strftime), but slower than [itchyny/timefmt-go](https://github.com/itchyny/timefmt-go). To run the benchmarks:
+
+```bash
+(cd ./benchmark && go test -bench=. -benchtime=1s -run '^$')
+```
+
 ## Usage
 
 ```go
@@ -90,14 +101,6 @@ Locale-dependent specifications use the POSIX (`C`) locale. `%E*` and `%O*` modi
 | `%z` | UTC offset as `±hhmm`                                          | `-0700`                    |
 | `%Z` | Time zone abbreviation                                         | `MST`                      |
 | `%%` | A literal `%`                                                  | `%`                        |
-
-## Performance
-
-This implementation has a smaller codebase and is slightly faster than [lestrrat-go/strftime](https://github.com/lestrrat-go/strftime), but slower than [itchyny/timefmt-go](https://github.com/itchyny/timefmt-go). To run the benchmarks:
-
-```bash
-cd benchmark && go test -bench=. -benchtime=1s -run '^$'
-```
 
 ## License
 
