@@ -3,6 +3,7 @@ package strftime_test
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -529,8 +530,8 @@ func TestFormatter_FormatTime(t *testing.T) {
 		{
 			Lineno: lineno(),
 			Format: "%Y",
-			Time:   time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC),
-			Result: "9999",
+			Time:   time.Date(99999, 1, 1, 0, 0, 0, 0, time.UTC),
+			Result: "99999",
 		},
 		{
 			Lineno: lineno(),
@@ -687,15 +688,6 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Time:   time.Date(2010, 1, 4, 0, 0, 0, 0, time.UTC),
 			Result: "10 2010 Mon 01 01 01",
 		},
-		// all specifiers in one pattern (adapted from lestrrat-go
-		// TestFormatMethods, minus the extension specs this library
-		// does not implement)
-		{
-			Lineno: lineno(),
-			Format: "%A %a %B %b %C %c %D %d %e %F %H %h %I %j %M %m %n %p %R %r %S %T %t %U %u %V %W %w %X %x %Y %y %Z %z",
-			Time:   ref,
-			Result: "Monday Mon January Jan 20 Mon Jan  2 22:04:05 2006 01/02/06 02  2 2006-01-02 22 Jan 10 002 04 01 \n PM 22:04 10:04:05 PM 05 22:04:05 \t 01 1 01 01 1 22:04:05 01/02/06 2006 06 UTC +0000",
-		},
 	}
 
 	for _, tc := range testCases {
@@ -706,6 +698,64 @@ func TestFormatter_FormatTime(t *testing.T) {
 			require.Equal(t, tc.Result, string(f.AppendTime(nil, tc.Time)))
 		})
 	}
+
+	t.Run("all specifiers in one pattern", func(t *testing.T) {
+		specs := []string{
+			"%%",
+			"%a",
+			"%A",
+			"%b",
+			"%B",
+			"%c",
+			"%C",
+			"%d",
+			"%D",
+			"%e",
+			"%F",
+			"%g",
+			"%G",
+			"%h",
+			"%H",
+			"%I",
+			"%j",
+			"%k",
+			"%l",
+			"%m",
+			"%M",
+			"%n",
+			"%p",
+			"%r",
+			"%R",
+			"%s",
+			"%S",
+			"%t",
+			"%T",
+			"%u",
+			"%U",
+			"%v",
+			"%V",
+			"%w",
+			"%W",
+			"%x",
+			"%X",
+			"%y",
+			"%Y",
+			"%z",
+			"%Z",
+		}
+		var buf []byte
+		for _, spec := range specs {
+			f, err := Compile(spec)
+			require.NoError(t, err)
+			buf = f.AppendTime(buf, ref)
+			buf = append(buf, '\n')
+		}
+
+		f, err := Compile(strings.Join(specs, "\n"))
+		require.NoError(t, err)
+
+		require.Equal(t, string(buf[:len(buf)-1]), f.FormatTime(ref))
+	})
 
 	// %H %I %r across all 24 hours (adapted from lestrrat-go TestGHIssue18)
 	t.Run("hours", func(t *testing.T) {
