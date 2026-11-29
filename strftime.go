@@ -322,12 +322,21 @@ func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 		if appender := part.Appender; appender != nil {
 			buffer = appender(buffer, t)
 		} else {
-			if literal := part.Literal; len(literal) <= 5 {
-				for i := range len(literal) {
-					buffer = append(buffer, literal[i])
-				}
-			} else {
-				buffer = append(buffer, literal...)
+			switch s := part.Literal; len(s) {
+			case 0:
+				panic("unreachable")
+			case 1:
+				buffer = append(buffer, s[0])
+			case 2:
+				buffer = append(buffer, s[0], s[1])
+			case 3:
+				buffer = append(buffer, s[0], s[1], s[2])
+			case 4:
+				buffer = append(buffer, s[0], s[1], s[2], s[3])
+			case 5:
+				buffer = append(buffer, s[0], s[1], s[2], s[3], s[4])
+			default:
+				buffer = append(buffer, s...)
 			}
 		}
 	}
