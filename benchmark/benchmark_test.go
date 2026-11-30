@@ -1,6 +1,7 @@
 package benchmark
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,66 +11,147 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func BenchmarkAppendTime(b *testing.B) {
-	testCases := []struct {
-		Name   string
-		Format string
-	}{
-		{"Short", "%Y-%m-%d"},
-		{"Medium", "%Y-%m-%dT%H:%M:%S%z"},
-		{"Long", "%A,%a,%B,%b,%C,%c,%D,%d,%e,%F,%H,%h,%I,%j,%M,%m,%n,%p,%R,%r,%S,%T,%t,%U,%u,%V,%W,%w,%X,%x,%Y,%y,%Z,%z"},
-	}
+var testCases = []struct {
+	Name      string
+	Format    string
+	StdLayout string
+}{
+	{"DateOnly", "%Y-%m-%d", "2006-01-02"},
+	{"TimeOnly", "%H:%M:%S", "15:04:05"},
+	{"ISO8601_Explicit", "%Y-%m-%dT%H:%M:%S%z", "2006-01-02T15:04:05-0700"},
+	{"ISO8601_Shorthand", "%FT%T%z", "2006-01-02T15:04:05-0700"},
+	{"CommonSpecifiers", "%A %a %B %b %d %H %I %M %m %p %S %Y %y %Z", "Monday Mon January Jan 02 15 03 04 01 PM 05 2006 06 MST"},
+}
 
-	timeAppenderFactories := []struct {
+var times = [...]time.Time{
+	time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC),
+	time.Date(2023, 12, 31, 12, 0, 0, 0, time.UTC),
+	time.Date(2021, 1, 3, 9, 7, 3, 0, time.FixedZone("X", 5*3600+1800)),
+}
+
+func BenchmarkFormatTime(b *testing.B) {
+	timeFormatterFactories := []struct {
 		Name string
-		New  func(format string) func(buf []byte, t time.Time) []byte
+		New  func(format string, stdLayout string) func(t time.Time) string
 	}{
-		{"roy2220_strftime", func(format string) func(buf []byte, t time.Time) []byte {
-			f, err := roy2220_strftime.Compile(format)
-			require.NoError(b, err)
-			return func(buf []byte, t time.Time) []byte {
-				return f.AppendTime(buf, t)
+		{"stdlib", func(format string, stdLayout string) func(t time.Time) string {
+			return func(t time.Time) string {
+				return t.Format(stdLayout)
 			}
 		}},
-		{"lestrrat_go_strftime", func(format string) func(buf []byte, t time.Time) []byte {
+		{"lestrrat_go_strftime", func(format string, stdLayout string) func(t time.Time) string {
+			f, err := lestrrat_go_strftime.New(format)
+			require.NoError(b, err)
+			return func(t time.Time) string {
+				return f.FormatString(t)
+			}
+		}},
+		{"itchyny_timefmt_go", func(format string, stdLayout string) func(t time.Time) string {
+			return func(t time.Time) string {
+				return itchyny_timefmt_go.Format(t, format)
+			}
+		}},
+		{"roy2220_strftime", func(format string, stdLayout string) func(t time.Time) string {
+			f, err := roy2220_strftime.Compile(format)
+			require.NoError(b, err)
+			return func(t time.Time) string {
+				return f.FormatTime(t)
+			}
+		}},
+	}
+
+	for _, tc := range testCases {
+		for _, tt := range times {
+			var firstOutput string
+			for i, f := range timeFormatterFactories {
+				a := f.New(tc.Format, tc.StdLayout)
+				output := a(tt)
+				if i == 0 {
+					firstOutput = output
+				} else {
+					require.Equal(b, firstOutput, output,
+						"%s @ %s: inconsistent output from %s", tc.Name, tt, f.Name)
+				}
+			}
+		}
+	}
+
+	for _, tc := range testCases {
+		for _, f := range timeFormatterFactories {
+			for i, tt := range times {
+				b.Run(fmt.Sprintf("%s/%s/time%d", tc.Name, f.Name, i+1), func(b *testing.B) {
+					b.ReportAllocs()
+
+					a := f.New(tc.Format, tc.StdLayout)
+					for b.Loop() {
+						a(tt)
+					}
+				})
+			}
+		}
+	}
+}
+
+func BenchmarkAppendTime(b *testing.B) {
+	timeAppenderFactories := []struct {
+		Name string
+		New  func(format string, stdLayout string) func(buf []byte, t time.Time) []byte
+	}{
+		{"stdlib", func(format string, stdLayout string) func(buf []byte, t time.Time) []byte {
+			return func(buf []byte, t time.Time) []byte {
+				return t.AppendFormat(buf, stdLayout)
+			}
+		}},
+		{"lestrrat_go_strftime", func(format string, stdLayout string) func(buf []byte, t time.Time) []byte {
 			f, err := lestrrat_go_strftime.New(format)
 			require.NoError(b, err)
 			return func(buf []byte, t time.Time) []byte {
 				return f.FormatBuffer(buf, t)
 			}
 		}},
-		{"itchyny_timefmt_go", func(format string) func(buf []byte, t time.Time) []byte {
+		{"itchyny_timefmt_go", func(format string, stdLayout string) func(buf []byte, t time.Time) []byte {
 			return func(buf []byte, t time.Time) []byte {
 				return itchyny_timefmt_go.AppendFormat(buf, t, format)
 			}
 		}},
+		{"roy2220_strftime", func(format string, stdLayout string) func(buf []byte, t time.Time) []byte {
+			f, err := roy2220_strftime.Compile(format)
+			require.NoError(b, err)
+			return func(buf []byte, t time.Time) []byte {
+				return f.AppendTime(buf, t)
+			}
+		}},
 	}
 
-	now := time.Now()
 	for _, tc := range testCases {
-		var firstOutput string
-		for i, f := range timeAppenderFactories {
-			a := f.New(tc.Format)
-			output := string(a(nil, now))
-			if i == 0 {
-				firstOutput = output
-			} else {
-				require.Equal(b, firstOutput, output, "inconstant output from %s", f.Name)
+		for _, tt := range times {
+			var firstOutput string
+			for i, f := range timeAppenderFactories {
+				a := f.New(tc.Format, tc.StdLayout)
+				output := string(a(nil, tt))
+				if i == 0 {
+					firstOutput = output
+				} else {
+					require.Equal(b, firstOutput, output,
+						"%s @ %s: inconsistent output from %s", tc.Name, tt, f.Name)
+				}
 			}
 		}
 	}
 
 	for _, tc := range testCases {
 		for _, f := range timeAppenderFactories {
-			b.Run(tc.Name+"/"+f.Name, func(b *testing.B) {
-				b.ReportAllocs()
+			for i, tt := range times {
+				b.Run(fmt.Sprintf("%s/%s/time%d", tc.Name, f.Name, i+1), func(b *testing.B) {
+					b.ReportAllocs()
 
-				a := f.New(tc.Format)
-				var buf []byte
-				for b.Loop() {
-					buf = a(buf[:0], now)
-				}
-			})
+					a := f.New(tc.Format, tc.StdLayout)
+					var buf []byte
+					for b.Loop() {
+						buf = a(buf[:0], tt)
+					}
+				})
+			}
 		}
 	}
 }

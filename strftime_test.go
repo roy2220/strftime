@@ -688,6 +688,29 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Time:   time.Date(2010, 1, 4, 0, 0, 0, 0, time.UTC),
 			Result: "10 2010 Mon 01 01 01",
 		},
+		// padding flags applied at once to every padding-affected numeric
+		// specification; single-digit values make the effect visible. The
+		// expectations follow glibc strftime (2020-02-09 is a Sunday; ISO
+		// week 6, Sunday-based week 6, Monday-based week 5, year-day 40).
+		{
+			Lineno: lineno(),
+			Format: "%-C|%-d|%-e|%-g|%-G|%-H|%-I|%-j|%-k|%-l|%-m|%-M|%-S|%-U|%-V|%-W|%-y|%-Y|%-z",
+			Time:   time.Date(2020, 2, 9, 9, 4, 5, 0, time.FixedZone("", (5*60+30)*60)),
+			Result: "20|9|9|20|2020|9|9|40|9|9|2|4|5|6|6|5|20|2020|+530",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%_C|%_d|%_e|%_g|%_G|%_H|%_I|%_j|%_k|%_l|%_m|%_M|%_S|%_U|%_V|%_W|%_y|%_Y|%_z",
+			Time:   time.Date(2020, 2, 9, 9, 4, 5, 0, time.FixedZone("", (5*60+30)*60)),
+			// glibc pads to width 5 with the sign included, before the sign
+			Result: "20| 9| 9|20|2020| 9| 9| 40| 9| 9| 2| 4| 5| 6| 6| 5|20|2020| +530",
+		},
+		{
+			Lineno: lineno(),
+			Format: "%0C|%0d|%0e|%0g|%0G|%0H|%0I|%0j|%0k|%0l|%0m|%0M|%0S|%0U|%0V|%0W|%0y|%0Y|%0z",
+			Time:   time.Date(2020, 2, 9, 9, 4, 5, 0, time.FixedZone("", (5*60+30)*60)),
+			Result: "20|09|09|20|2020|09|09|040|09|09|02|04|05|06|06|05|20|2020|+0530",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -901,6 +924,24 @@ func TestCompileFailed(t *testing.T) {
 			Format:  "%Y-%m-%d%",
 			Err:     ErrUnterminatedConvSpec,
 			ErrText: "strftime: unterminated conversion specification: %",
+		},
+		{
+			Lineno:  lineno(),
+			Format:  "%Y-%m-%-",
+			Err:     ErrUnterminatedConvSpec,
+			ErrText: "strftime: unterminated conversion specification: %-",
+		},
+		{
+			Lineno:  lineno(),
+			Format:  "%Y-%m-%_",
+			Err:     ErrUnterminatedConvSpec,
+			ErrText: "strftime: unterminated conversion specification: %_",
+		},
+		{
+			Lineno:  lineno(),
+			Format:  "%Y-%m-%0",
+			Err:     ErrUnterminatedConvSpec,
+			ErrText: "strftime: unterminated conversion specification: %0",
 		},
 		// unsupported conversion specification: lestrrat-go extensions that
 		// this library does not implement

@@ -3,17 +3,21 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/roy2220/strftime.svg)](https://pkg.go.dev/github.com/roy2220/strftime)
 [![Coverage](./.badges/coverage.svg)](#)
 
-A compact and efficient `strftime` implementation for Go.
+A performance-oriented implementation of `strftime` for Go.
 
 > [!NOTE]
 > The source code is handcrafted by a human. AI only assisted with docs and tests. No AI slop.
 
 ## Why Yet Another `strftime` Implementation?
 
-This started as an experiment: how small and fast can a `strftime` implementation in Go be?
-The result is ~300 LOC of Go that stay competitive with existing libraries.
+This started as a question: how fast and compact can a `strftime` implementation
+in Go be? The result is a ~400-line implementation that is among the fastest in
+Go.
 
-This implementation is slightly faster than [lestrrat-go/strftime](https://github.com/lestrrat-go/strftime), but slower than [itchyny/timefmt-go](https://github.com/itchyny/timefmt-go). To run the benchmarks:
+On Apple Silicon (arm64), it is faster than
+[lestrrat-go/strftime](https://github.com/lestrrat-go/strftime) and slightly
+faster than [itchyny/timefmt-go](https://github.com/itchyny/timefmt-go). To run
+the benchmarks:
 
 ```bash
 (cd ./benchmark && go test -bench=. -benchtime=1s -run '^$')
@@ -101,6 +105,18 @@ Locale-dependent specifications use the POSIX (`C`) locale. `%E*` and `%O*` modi
 | `%z` | UTC offset as `±hhmm`                                          | `-0700`                    |
 | `%Z` | Time zone abbreviation                                         | `MST`                      |
 | `%%` | A literal `%`                                                  | `%`                        |
+
+### Padding Flags
+
+As a GNU/glibc-style extension, a flag may be placed between `%` and the conversion character to override the default padding of numeric fields:
+
+| Flag | Effect                                | Example (`%d`, day = 2) |
+|------|---------------------------------------|-------------------------|
+| `-`  | Do not pad                            | `%-d` → `2`             |
+| `_`  | Pad with spaces                       | `%_d` → ` 2`            |
+| `0`  | Pad with zeros                        | `%0d` → `02`            |
+
+Without a flag, each specification uses its default: `%e`, `%k` and `%l` are space-padded, and all other numeric specifications are zero-padded.
 
 ## License
 
