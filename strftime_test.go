@@ -2,6 +2,7 @@ package strftime_test
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -162,7 +163,7 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Lineno: lineno(),
 			Format: "%C",
 			Time:   time.Date(-299, 1, 1, 1, 0, 0, 0, time.UTC),
-			Result: "-2",
+			Result: "-3",
 		},
 		// %c (POSIX locale)
 		{
@@ -372,20 +373,19 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Time:   ref,
 			Result: "06 2006",
 		},
-		// POSIX leaves %y undefined for negative years, so it simply
-		// follows Go's truncated modulo, keeping the sign; %Y counts
-		// the sign within the field width.
+		// %y uses floored modulo, mapping negative years into [00,99];
+		// %Y keeps the sign within the field width.
 		{
 			Lineno: lineno(),
 			Format: "%y %Y",
 			Time:   time.Date(-123, 1, 1, 1, 0, 0, 0, time.UTC),
-			Result: "-23 -123",
+			Result: "77 -123",
 		},
 		{
 			Lineno: lineno(),
 			Format: "%y %Y",
 			Time:   time.Date(-30, 1, 1, 1, 0, 0, 0, time.UTC),
-			Result: "-30 -030",
+			Result: "70 -030",
 		},
 		// %z %Z
 		{
@@ -480,13 +480,13 @@ func TestFormatter_FormatTime(t *testing.T) {
 			Lineno: lineno(),
 			Format: "%G %g",
 			Time:   time.Date(-30, 1, 1, 1, 0, 0, 0, time.UTC),
-			Result: "-030 -30",
+			Result: "-030 70",
 		},
 		{
 			Lineno: lineno(),
 			Format: "%G %g",
 			Time:   time.Date(-123, 1, 1, 1, 0, 0, 0, time.UTC),
-			Result: "-123 -23",
+			Result: "-123 77",
 		},
 		// zero time (from lestrrat-go TestFormat12AM)
 		{
@@ -1062,4 +1062,50 @@ func TestFormatter_ConcurrentUse(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestFloorDiv(t *testing.T) {
+	assert.Equal(t, 0, FloorDiv(0, 1))
+	assert.Equal(t, -1, FloorDiv(-1, 1))
+	assert.Equal(t, math.MinInt, FloorDiv(math.MinInt, 1))
+	assert.Equal(t, math.MaxInt, FloorDiv(math.MaxInt, 1))
+
+	assert.Equal(t, 0, FloorDiv(0, math.MaxUint))
+	assert.Equal(t, -1, FloorDiv(-1, math.MaxUint))
+	assert.Equal(t, -1, FloorDiv(math.MinInt, math.MaxUint))
+	assert.Equal(t, 0, FloorDiv(math.MaxInt, math.MaxUint))
+
+	assert.Equal(t, 0, FloorDiv(12, 13))
+	assert.Equal(t, 1, FloorDiv(13, 13))
+	assert.Equal(t, 2, FloorDiv(26, 13))
+	assert.Equal(t, 2, FloorDiv(27, 13))
+
+	assert.Equal(t, -1, FloorDiv(-1, 13))
+	assert.Equal(t, -1, FloorDiv(-13, 13))
+	assert.Equal(t, -2, FloorDiv(-14, 13))
+	assert.Equal(t, -2, FloorDiv(-26, 13))
+}
+
+func TestFloorMod(t *testing.T) {
+	assert.Equal(t, uint(0), FloorMod(0, 1))
+	assert.Equal(t, uint(0), FloorMod(-1, 1))
+	assert.Equal(t, uint(0), FloorMod(math.MinInt, 1))
+	assert.Equal(t, uint(0), FloorMod(math.MaxInt, 1))
+
+	assert.Equal(t, uint(0), FloorMod(0, math.MaxUint))
+	assert.Equal(t, uint(math.MaxUint-1), FloorMod(-1, math.MaxUint))
+	assert.Equal(t, uint(math.MaxInt), FloorMod(math.MinInt, math.MaxUint))
+	assert.Equal(t, uint(math.MaxInt), FloorMod(math.MaxInt, math.MaxUint))
+
+	assert.Equal(t, uint(0), FloorMod(13, 13))
+	assert.Equal(t, uint(1), FloorMod(1, 13))
+	assert.Equal(t, uint(2), FloorMod(2, 13))
+	assert.Equal(t, uint(3), FloorMod(16, 13))
+	assert.Equal(t, uint(4), FloorMod(30, 13))
+
+	assert.Equal(t, uint(12), FloorMod(-1, 13))
+	assert.Equal(t, uint(11), FloorMod(-2, 13))
+	assert.Equal(t, uint(1), FloorMod(-12, 13))
+	assert.Equal(t, uint(0), FloorMod(-13, 13))
+	assert.Equal(t, uint(12), FloorMod(-27, 13))
 }

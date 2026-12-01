@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -37,14 +38,11 @@ const (
 	partSB
 	partSC
 	partSd
-	partSe
 	partSg
 	partSG
 	partSH
 	partSI
 	partSj
-	partSk
-	partSl
 	partSm
 	partSM
 	partSp
@@ -78,8 +76,8 @@ var (
 	}
 	convSpec2Char     = map[byte]byte{'%': '%', 'n': '\n', 't': '\t'}
 	convSpec2PartType = map[byte]partType{
-		'a': partSa, 'A': partSA, 'b': partSb, 'B': partSB, 'C': partSC, 'd': partSd, 'e': partSe,
-		'g': partSg, 'G': partSG, 'H': partSH, 'I': partSI, 'j': partSj, 'k': partSk, 'l': partSl,
+		'a': partSa, 'A': partSA, 'b': partSb, 'B': partSB, 'C': partSC, 'd': partSd, 'e': partSd,
+		'g': partSg, 'G': partSG, 'H': partSH, 'I': partSI, 'j': partSj, 'k': partSH, 'l': partSI,
 		'm': partSm, 'M': partSM, 'p': partSp, 's': partSs, 'S': partSS, 'u': partSu, 'U': partSU,
 		'V': partSV, 'w': partSw, 'W': partSW, 'y': partSy, 'Y': partSY, 'z': partSz, 'Z': partSZ,
 	}
@@ -188,8 +186,8 @@ func Compile(format string) (*Formatter, error) {
 	}
 	return &Formatter{
 		parts:      parts,
-		needsDate:  partTypeSet&((1<<partSC)|(1<<partSy)|(1<<partSY)|(1<<partSb)|(1<<partSB)|(1<<partSm)|(1<<partSd)|(1<<partSe)) != 0,
-		needsClock: partTypeSet&((1<<partSH)|(1<<partSI)|(1<<partSk)|(1<<partSl)|(1<<partSp)|(1<<partSM)|(1<<partSS)) != 0,
+		needsDate:  partTypeSet&((1<<partSC)|(1<<partSy)|(1<<partSY)|(1<<partSb)|(1<<partSB)|(1<<partSm)|(1<<partSd)) != 0,
+		needsClock: partTypeSet&((1<<partSH)|(1<<partSI)|(1<<partSp)|(1<<partSM)|(1<<partSS)) != 0,
 	}, nil
 }
 
@@ -245,31 +243,21 @@ func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 		case partSB:
 			buffer = append(buffer, monthNames[month-1]...)
 		case partSC:
-			buffer = appendSmallInt(buffer, int64(year)/100, 2, padding)
+			buffer = appendSmallInt(buffer, int64(floorDiv(year, 100)), 2, padding)
 		case partSd:
-			buffer = appendSmallInt(buffer, int64(day), 2, padding)
-		case partSe:
 			buffer = appendSmallInt(buffer, int64(day), 2, padding)
 		case partSg:
 			isoYear, _ := t.ISOWeek()
-			buffer = appendSmallInt(buffer, int64(isoYear)%100, 2, padding)
+			buffer = appendSmallInt(buffer, int64(floorMod(isoYear, 100)), 2, padding)
 		case partSG:
 			isoYear, _ := t.ISOWeek()
 			buffer = appendSmallInt(buffer, int64(isoYear), 4, padding)
 		case partSH:
 			buffer = appendSmallInt(buffer, int64(hour), 2, padding)
 		case partSI:
-			n := int64(hour)
-			n = (n+24-1)%24%12 + 1
-			buffer = appendSmallInt(buffer, n, 2, padding)
+			buffer = appendSmallInt(buffer, int64((hour-1+24)%24%12+1), 2, padding)
 		case partSj:
 			buffer = appendSmallInt(buffer, int64(t.YearDay()), 3, padding)
-		case partSk:
-			buffer = appendSmallInt(buffer, int64(hour), 2, padding)
-		case partSl:
-			n := int64(hour)
-			n = (n+24-1)%24%12 + 1
-			buffer = appendSmallInt(buffer, n, 2, padding)
 		case partSm:
 			buffer = appendSmallInt(buffer, int64(month), 2, padding)
 		case partSM:
@@ -285,9 +273,7 @@ func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 		case partSS:
 			buffer = appendSmallInt(buffer, int64(second), 2, padding)
 		case partSu:
-			n := int64(t.Weekday())
-			n = (n+7-1)%7 + 1
-			buffer = appendSmallInt(buffer, n, 0, 0)
+			buffer = appendSmallInt(buffer, int64((t.Weekday()-1+7)%7+1), 0, 0)
 		case partSU:
 			buffer = appendSmallInt(buffer, int64(nthWeekOfYear(t, time.Sunday)), 2, padding)
 		case partSV:
@@ -298,23 +284,23 @@ func (f *Formatter) AppendTime(buffer []byte, t time.Time) []byte {
 		case partSW:
 			buffer = appendSmallInt(buffer, int64(nthWeekOfYear(t, time.Monday)), 2, padding)
 		case partSy:
-			buffer = appendSmallInt(buffer, int64(year)%100, 2, padding)
+			buffer = appendSmallInt(buffer, int64(floorMod(year, 100)), 2, padding)
 		case partSY:
 			buffer = appendSmallInt(buffer, int64(year), 4, padding)
 		case partSz:
 			_, offset := t.Zone()
-			i := len(buffer)
 			if offset < 0 {
 				buffer = append(buffer, '-')
 				offset = -offset
 			} else {
 				buffer = append(buffer, '+')
 			}
+			i := len(buffer)
 			buffer = appendSmallInt(buffer, int64((uint(offset)/3600*100)+(uint(offset)%3600/60)), 4, padding)
 			if padding == ' ' {
 				if j := i + bytes.LastIndexByte(buffer[i:], ' '); j >= i {
-					buffer[j] = buffer[i]
-					buffer[i] = ' '
+					buffer[j] = buffer[i-1]
+					buffer[i-1] = ' '
 				}
 			}
 		case partSZ:
@@ -378,12 +364,8 @@ func appendSmallInt(buffer []byte, n int64, width int, padding byte) []byte {
 			return append(buffer, byte('0'+u), c2, c3, c4, c5)
 		} else {
 			w := 6
-			for uu := u; ; {
-				if uu < 1000000 {
-					break
-				}
+			for uu := u; uu >= 1000000; uu /= 10 {
 				w++
-				uu /= 10
 			}
 			appendPrefix(w)
 			return strconv.AppendUint(buffer, u, 10)
@@ -392,10 +374,22 @@ func appendSmallInt(buffer []byte, n int64, width int, padding byte) []byte {
 }
 
 func nthWeekOfYear(t time.Time, firstDayOfWeek time.Weekday) int {
-	weekdayOffset := (t.Weekday() + 7 - firstDayOfWeek) % 7
-	days := t.YearDay() - 1 - int(weekdayOffset)
+	weekdayOffset := int((t.Weekday() - firstDayOfWeek + 7) % 7)
+	days := t.YearDay() - 1 - weekdayOffset
 	if days < 0 {
 		return 0
 	}
 	return 1 + days/7
+}
+
+func floorDiv(a int, b uint) int {
+	m := uint(a >> (bits.UintSize - 1))
+	q := ((uint(a) ^ m) / b) ^ m
+	return int(q)
+}
+
+func floorMod(a int, b uint) uint {
+	m := uint(a >> (bits.UintSize - 1))
+	r := ((uint(a) ^ m) % b) ^ m
+	return r + (b & m)
 }

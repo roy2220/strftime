@@ -101,7 +101,7 @@ Locale-dependent specifications use the POSIX (`C`) locale. `%E*` and `%O*` modi
 | `%x` | Date, equivalent to `%m/%d/%y`                                 | `01/02/06`                 |
 | `%X` | Time, equivalent to `%H:%M:%S`                                 | `15:04:05`                 |
 | `%y` | Year without century, zero-padded (00–99)                      | `06`                       |
-| `%Y` | Year                                                           | `2006`                     |
+| `%Y` | Year, zero-padded to at least 4 digits                         | `2006`                     |
 | `%z` | UTC offset as `±hhmm`                                          | `-0700`                    |
 | `%Z` | Time zone abbreviation                                         | `MST`                      |
 | `%%` | A literal `%`                                                  | `%`                        |
